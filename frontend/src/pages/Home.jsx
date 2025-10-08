@@ -17,8 +17,10 @@ import {
   FormHelperText,
   CssBaseline
 } from '@mui/material';
-import { CloudUpload,Home as HomeIcon } from '@mui/icons-material';
+import { useNavigate } from "react-router-dom";
+import { CloudUpload, Home as HomeIcon } from '@mui/icons-material';
 import { styled } from '@mui/material/styles';
+import axios from "axios";
 
 // Create a theme instance
 const theme = createTheme({
@@ -97,6 +99,7 @@ const Home = () => {
     employeeName: '',
     email: '',
     contact: '',
+    experience: '',
     salary: '',
     skillset: '',
     noticePeriod: '30 days',
@@ -109,13 +112,14 @@ const Home = () => {
   const [errors, setErrors] = useState({});
   const [success, setSuccess] = useState(false);
   const [fileName, setFileName] = useState('');
+  const navigate = useNavigate();
 
   const handleInputChange = (field) => (event) => {
     setFormData(prev => ({
       ...prev,
       [field]: event.target.value
     }));
-    
+
     // Clear error when user starts typing
     if (errors[field]) {
       setErrors(prev => ({
@@ -176,6 +180,12 @@ const Home = () => {
       newErrors.contact = 'Contact number is required';
     }
 
+    if (!formData.experience.trim()) {
+      newErrors.experience = 'Experience is required';
+    } else if (isNaN(formData.experience) || Number(formData.experience) < 0) {
+      newErrors.experience = 'Experience must be a valid number';
+    }
+
     if (!formData.salary.trim()) {
       newErrors.salary = 'Salary is required';
     }
@@ -196,29 +206,59 @@ const Home = () => {
     return Object.keys(newErrors).length === 0;
   };
 
-  const handleSubmit = (event) => {
+  const handleSubmit = async (event) => {
     event.preventDefault();
-    
+
     if (validateForm()) {
-      // Here you would typically send the data to your backend
-      console.log('Form data:', formData);
-      setSuccess(true);
-      setTimeout(() => setSuccess(false), 3000);
-      
-      // Reset form after successful submission
-      setFormData({
-        employeeName: '',
-        email: '',
-        contact: '',
-        salary: '',
-        skillset: '',
-        noticePeriod: '30 days',
-        status: 'waiting for slot',
-        consultantName: '',
-        comments: '',
-        resumeFile: null
-      });
-      setFileName('');
+      // Upload resume to Cloudinary directly
+      const data = new FormData();
+      data.append("file", formData.resumeFile);
+      data.append("upload_preset", "resumes_unsigned"); // your unsigned preset
+      data.append("resource_type", "auto");
+      data.append("folder", "resumes"); // optional, folder name in Cloudinary
+
+      try {
+        const res = await fetch(
+          "https://api.cloudinary.com/v1_1/dvifuff3q/raw/upload",
+          {
+            method: "POST",
+            body: data,
+          }
+        );
+
+        const result = await res.json();
+        console.log("Cloudinary response:", result);
+
+        const fileUrl = result.secure_url;
+        console.log("Uploaded:", result.secure_url);
+
+        // Send rest of your form data + fileUrl to your backend
+        const response = await axios.post(
+          "http://localhost:5000/api/resumes",
+          {
+            candidateName: formData.employeeName,
+            email: formData.email,
+            contact: formData.contact,
+            experience: formData.experience,
+            salary: formData.salary,
+            skills: formData.skillset,
+            noticePeriod: formData.noticePeriod,
+            status: formData.status,
+            consultantName: formData.consultantName,
+            comments: formData.comments,
+            fileUrl,
+          }
+        );
+
+        console.log("Resume saved in DB:", response.data);
+
+        // ✅ Redirect to dashboard after success
+        navigate("/dashboard");
+
+      } catch (err) {
+        console.error(err);
+        alert("Upload failed, please try again!");
+      }
     }
   };
 
@@ -227,12 +267,12 @@ const Home = () => {
       <CssBaseline />
       <Container maxWidth="md">
         <StyledPaper elevation={3}>
-          <Typography 
-            variant="h3" 
-            component="h1" 
-            gutterBottom 
+          <Typography
+            variant="h3"
+            component="h1"
+            gutterBottom
             align="center"
-            sx={{ 
+            sx={{
               fontWeight: 700,
               color: 'primary.main',
               mb: 4,
@@ -258,7 +298,7 @@ const Home = () => {
               <Typography variant="h6" gutterBottom sx={{ fontWeight: 600, mb: 2 }}>
                 Upload Resume
               </Typography>
-              
+
               {fileName ? (
                 <Box
                   sx={{
@@ -348,6 +388,23 @@ const Home = () => {
               <Grid item xs={12} sm={6}>
                 <TextField
                   fullWidth
+                  label="Experience (years)"
+                  type="number"
+                  value={formData.experience}
+                  onChange={handleInputChange('experience')}
+                  error={!!errors.experience}
+                  helperText={errors.experience}
+                  required
+                  InputProps={{
+                    startAdornment: <InputAdornment position="start"></InputAdornment>,
+                    inputProps: { min: 0 }
+                  }}
+                />
+              </Grid>
+
+              <Grid item xs={12} sm={6}>
+                <TextField
+                  fullWidth
                   label="Salary"
                   type="number"
                   value={formData.salary}
@@ -377,27 +434,27 @@ const Home = () => {
               </Grid>
             </Grid>
 
-            <Grid container spacing={3} sx={{mb: 2, mt: 4 }}>
+            <Grid container spacing={3} sx={{ mb: 2, mt: 4 }}>
               <Grid item xs={12} sm={6}>
                 <Box sx={{ width: 200 }}>
-                <StyledFormControl fullWidth required error={!!errors.noticePeriod}>
-                  <InputLabel id="notice-period-label">Notice Period</InputLabel>
-                  <Select
-                    labelId="notice-period-label"
-                    value={formData.noticePeriod}
-                    label="Notice Period"
-                    onChange={handleInputChange('noticePeriod')}
-                    displayEmpty
-                    renderValue={formData.noticePeriod !== "" ? undefined : () => "Select notice period"}
-                  >
-                    <MenuItem value="30 days">30 days</MenuItem>
-                    <MenuItem value="2 months">2 months</MenuItem>
-                    <MenuItem value="3 months">3 months</MenuItem>
-                  </Select>
-                  {errors.noticePeriod && (
-                    <FormHelperText error>{errors.noticePeriod}</FormHelperText>
-                  )}
-                </StyledFormControl>
+                  <StyledFormControl fullWidth required error={!!errors.noticePeriod}>
+                    <InputLabel id="notice-period-label">Notice Period</InputLabel>
+                    <Select
+                      labelId="notice-period-label"
+                      value={formData.noticePeriod}
+                      label="Notice Period"
+                      onChange={handleInputChange('noticePeriod')}
+                      displayEmpty
+                      renderValue={formData.noticePeriod !== "" ? undefined : () => "Select notice period"}
+                    >
+                      <MenuItem value="30 days">30 days</MenuItem>
+                      <MenuItem value="2 months">2 months</MenuItem>
+                      <MenuItem value="3 months">3 months</MenuItem>
+                    </Select>
+                    {errors.noticePeriod && (
+                      <FormHelperText error>{errors.noticePeriod}</FormHelperText>
+                    )}
+                  </StyledFormControl>
                 </Box>
               </Grid>
 
